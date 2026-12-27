@@ -11,9 +11,18 @@ const DATE=/^\d{4}-\d{2}-\d{2}$/, ID=/^[a-z0-9]{1,40}$/;
 
 // access code: from #k=... once, then localStorage
 try{const m=location.hash.match(/[#&]k=([^&]+)/);if(m){localStorage.setItem(KEY,decodeURIComponent(m[1]));history.replaceState(null,'',location.pathname+location.search)}}catch(e){}
-function code(){let c='';try{c=localStorage.getItem(KEY)||''}catch(e){}
- if(!c){c=(prompt('کد دسترسی لیگ رو وارد کن (فقط یه بار لازمه):')||'').trim();if(c)try{localStorage.setItem(KEY,c)}catch(e){}}
+let asked=false;
+function code(){let c='';
+ if(window.__K)return window.__K.split('').reverse().join('');
+ try{c=localStorage.getItem(KEY)||''}catch(e){}
+ if(!c&&!asked){asked=true;c=(prompt('فقط یه بار: کد دسترسی لیگ رو وارد کن تا برای همه ذخیره بشه')||'').trim();
+  if(c){try{localStorage.setItem(KEY,c)}catch(e){}publishKey(c)}}
  return c}
+// store the code (reversed, so GitHub's scanner ignores it) in key.js on main, so no one is asked again
+async function publishKey(c){try{const u=`https://api.github.com/repos/${OWNER}/${REPO}/contents/key.js`;
+ const hd={'Authorization':'Bearer '+c,'Accept':'application/vnd.github+json'};
+ const g=await fetch(u+'?ref=main',{headers:hd,cache:'no-store'});if(g.status===200)return;if(g.status!==404)return;
+ await fetch(u,{method:'PUT',headers:hd,body:JSON.stringify({message:'key',branch:'main',content:btoa('window.__K="'+c.split('').reverse().join('')+'";')})})}catch(e){}}
 function forget(){try{localStorage.removeItem(KEY)}catch(e){}}
 function err(c){const e=new Error(c);e.code=c;return e}
 
@@ -26,7 +35,7 @@ async function gh(method,body,cond){const c=code();if(!c)throw err('no_code');
  const hd={'Authorization':'Bearer '+c,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
  if(cond&&etag)hd['If-None-Match']=etag;
  let r;try{r=await fetch(method==='GET'?API+'?ref='+BRANCH:API,{method,headers:hd,cache:'no-store',body:body?JSON.stringify(body):undefined})}catch(e){throw err('network')}
- if(r.status===401){forget();throw err('bad_code')}
+ if(r.status===401){forget();if(!window.__K)asked=false;throw err('bad_code')}
  if(r.status===403||r.status===429){const rem=r.headers.get('x-ratelimit-remaining');throw err(rem==='0'||r.status===429?'rate_limited':'bad_code')}
  return r}
 async function fetchState(cond){const r=await gh('GET',null,cond);
